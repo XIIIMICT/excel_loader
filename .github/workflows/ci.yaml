@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Validate GitHub Actions
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Validate Compose
         env:
           POSTGRES_USER: postgres
@@ -39,9 +39,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
-          python-version: "3.15"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
@@ -57,9 +57,9 @@ jobs:
       COVERAGE_FILE: coverage-data
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
-          python-version: "3.15"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 3
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: strong_password
@@ -101,9 +101,9 @@ jobs:
       TEST_SCHEMA: el_smoke
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
-          python-version: "3.15"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
@@ -119,9 +119,9 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
-          python-version: "3.15"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: uv.lock
       - name: Require an up-to-date lockfile

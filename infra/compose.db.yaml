@@ -10,14 +10,16 @@
 services:
   postgres:
     container_name: el-postgres
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     # Compose читает эти значения из .env; настройки приложения остаются в config.toml.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Нужно указать POSTGRES_USER в окружении или .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Нужно указать POSTGRES_PASSWORD в окружении или .env}
       POSTGRES_DB: ${POSTGRES_DB:?Нужно указать POSTGRES_DB в окружении или .env}
-    volumes: [postgres-data:/var/lib/postgresql/data]
+    # PG18+ images keep cluster data in a major-version subdirectory, so the
+    # volume must be mounted at the parent (mounting at .../data is rejected).
+    volumes: [postgres-data:/var/lib/postgresql]
     networks: [net]
     ports: ["5432:5432"]
     healthcheck:

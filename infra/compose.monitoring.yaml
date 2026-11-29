@@ -13,7 +13,7 @@
 services:
   alloy:
     container_name: el-alloy
-    image: grafana/alloy:v1.17.1
+    image: grafana/alloy:v1.22.0
     restart: unless-stopped
     command: [run, /etc/alloy/config.alloy, --server.http.listen-addr=0.0.0.0:12345]
     environment:
@@ -44,7 +44,7 @@ services:
 
   grafana:
     container_name: el-grafana
-    image: grafana/grafana:13.1-slim
+    image: grafana/grafana:13.3.2-slim
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:?Нужно указать GF_SECURITY_ADMIN_USER в окружении или .env}
@@ -60,7 +60,7 @@ services:
 
   pushgateway:
     container_name: el-pushgateway
-    image: prom/pushgateway:v1.11.1
+    image: prom/pushgateway:v1.11.5
     restart: unless-stopped
     volumes:
       - pushgateway-data:/data
@@ -69,7 +69,7 @@ services:
 
   prometheus:
     container_name: el-prometheus
-    image: prom/prometheus:v3.6.0
+    image: prom/prometheus:v3.16.0
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -101,7 +101,7 @@ services:
 
   alertmanager:
     container_name: el-alertmanager
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.35.1
     restart: unless-stopped
     environment:
       ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:-}

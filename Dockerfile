@@ -1,5 +1,8 @@
-ARG PYTHON_VERSION=3.15
-FROM ghcr.io/astral-sh/uv:python${PYTHON_VERSION}-alpine AS base
+# The uv image is published per Python minor line only (`python3.15-alpine`,
+# currently carrying 3.15.2); the runtime image below is pinned exactly.
+ARG PYTHON_VERSION=3.15.2
+ARG UV_PYTHON_VERSION=3.15
+FROM ghcr.io/astral-sh/uv:python${UV_PYTHON_VERSION}-alpine AS base
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=0 \

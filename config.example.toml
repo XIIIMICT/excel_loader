@@ -73,3 +73,15 @@ data_dir = "data/sales_op"
 source = "local"
 file_pattern = ".*\\.xlsx$"
 imap_subject_pattern = "план продаж"
+
+[planning_currency_rates]
+# Обязательный data_dir требуется моделью SourcesConfig; для IMAP он не используется.
+schema = "raw"
+mviews_to_refresh = []
+users_to_grant = []
+
+[planning_currency_rates.sources]
+data_dir = "data/planning_currency_rates"
+source = "imap"
+accept_html = true
+imap_subject_pattern = "Плановые курсы валют на"

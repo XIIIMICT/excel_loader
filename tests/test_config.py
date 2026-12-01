@@ -25,6 +25,7 @@ def _settings_data() -> dict[str, object]:
         "quotes": _module("raw"),
         "pd": _module("pd"),
         "sales_op": _module("raw"),
+        "planning_currency_rates": _module("raw"),
     }
 
 
@@ -137,6 +138,9 @@ def test_settings_schema_table_reference_helpers() -> None:
     assert settings.modules["quotes"].table_reference("t1") == "raw.t1"
     assert settings.modules["pd"].table_reference("pd_data") == "pd.pd_data"
     assert settings.modules["sales_op"].table_reference("sales_op") == "raw.sales_op"
+    assert settings.modules["planning_currency_rates"].table_reference("planning_currency_rates") == (
+        "raw.planning_currency_rates"
+    )
 
 
 def test_settings_collects_flat_module_blocks_into_modules() -> None:

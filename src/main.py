@@ -18,6 +18,8 @@ from dictionary_runner import run_dictionaries
 from metrics import build_run_metrics, push_run_metrics
 from module_models import ModuleOutcome
 from pd.runner import run_pd
+from planning_currency_rates.models import PlanningCurrencyRatesRunOptions
+from planning_currency_rates.runner import run_planning_currency_rates
 from postgres import (
     grant_select_on_relation_to_existing_roles,
     grant_select_on_table_to_existing_roles,
@@ -73,13 +75,21 @@ def main() -> int:
     try:
         settings = _apply_cli_overrides(load_settings(), args=args)
         sales_op_options = _sales_op_run_options(args)
+        currency_options = _planning_currency_rates_options(args)
     except ValueError as error:
         sys.stderr.write(f"{error}\n")
         return 2
 
     started_at = datetime.now(tz=settings.app_timezone)
     configure_logging(settings, started_at)
-    return asyncio.run(_run_app(settings, args=args, sales_op_options=sales_op_options))
+    return asyncio.run(
+        _run_app(
+            settings,
+            args=args,
+            sales_op_options=sales_op_options,
+            currency_options=currency_options,
+        ),
+    )
 
 
 async def _run_app(
@@ -87,12 +97,14 @@ async def _run_app(
     *,
     args: argparse.Namespace,
     sales_op_options: SalesOpRunOptions | None = None,
+    currency_options: PlanningCurrencyRatesRunOptions | None = None,
 ) -> int:
     run_started_at = time.monotonic()
     module_runs = await _run_modules(
         settings,
         _selected_modules(args),
         sales_op_options=sales_op_options,
+        currency_options=currency_options,
     )
     post_action_failed_modules = await _run_post_actions(settings, module_runs)
     outcome = _module_run_outcome(module_runs, post_action_failed_modules=post_action_failed_modules)
@@ -195,18 +207,22 @@ def _module_entries(
     settings: Settings,
     *,
     sales_op_options: SalesOpRunOptions | None = None,
+    currency_options: PlanningCurrencyRatesRunOptions | None = None,
 ) -> tuple[ModuleEntry, ...]:
     """
     Return the module registry, one entry per module, ordered as modules run.
 
-    Adding module #5 is a new ``ModuleEntry`` here plus a runner returning
-    ``ModuleOutcome``. ``_run_modules`` consumes this tuple and never needs
-    editing for a new module.
+    Adding a module is one ``ModuleEntry`` here plus a runner returning a
+    ``ModuleOutcome``; ``_run_modules`` itself never changes.
     """
     options = sales_op_options or SalesOpRunOptions()
+    currency_run_options = currency_options or PlanningCurrencyRatesRunOptions()
 
     async def sales_op_runner(runner_settings: Settings) -> ModuleOutcome:
         return await run_sales_op(runner_settings, options=options)
+
+    async def currency_runner(runner_settings: Settings) -> ModuleOutcome:
+        return await run_planning_currency_rates(runner_settings, options=currency_run_options)
 
     return (
         ModuleEntry(
@@ -237,6 +253,13 @@ def _module_entries(
             grant_users=settings.modules["sales_op"].users_to_grant,
             runner=sales_op_runner,
         ),
+        ModuleEntry(
+            code="planning_currency_rates",
+            schema_name=settings.modules["planning_currency_rates"].schema_name,
+            materialized_views=settings.modules["planning_currency_rates"].materialized_views,
+            grant_users=settings.modules["planning_currency_rates"].users_to_grant,
+            runner=currency_runner,
+        ),
     )
 
 
@@ -245,8 +268,16 @@ async def _run_modules(
     modules: tuple[str, ...],
     *,
     sales_op_options: SalesOpRunOptions | None = None,
+    currency_options: PlanningCurrencyRatesRunOptions | None = None,
 ) -> tuple[ModuleRun, ...]:
-    entries = {entry.code: entry for entry in _module_entries(settings, sales_op_options=sales_op_options)}
+    entries = {
+        entry.code: entry
+        for entry in _module_entries(
+            settings,
+            sales_op_options=sales_op_options,
+            currency_options=currency_options,
+        )
+    }
     module_runs: list[ModuleRun] = []
     for code in modules:
         entry = entries[code]
@@ -472,8 +503,19 @@ def _sales_op_run_options(args: argparse.Namespace) -> SalesOpRunOptions | None:
     return parse_sales_op_options(force=force, months=months)
 
 
+def _planning_currency_rates_options(args: argparse.Namespace) -> PlanningCurrencyRatesRunOptions | None:
+    """Parse the currency-only ``--reset-month`` flag; ``None`` means normal mode."""
+    reset_month = bool(getattr(args, "reset_month", False))
+    if not reset_month:
+        return None
+    if "planning_currency_rates" not in _selected_modules(args):
+        msg = "Флаг --reset-month применим только к модулю planning_currency_rates."
+        raise ValueError(msg)
+    return PlanningCurrencyRatesRunOptions(reset_month=True)
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Загрузка НСИ котировок, котировок, ПД и плана продаж.")
+    parser = argparse.ArgumentParser(description="Загрузка НСИ котировок, котировок, ПД, плана продаж и курсов валют.")
     parser.add_argument(
         "--module",
         dest="modules",
@@ -485,6 +527,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quotes", action="store_true", help="Загрузить только котировки.")
     parser.add_argument("--pd", action="store_true", help="Загрузить только производственную сводку.")
     parser.add_argument("--sales-op", dest="sales_op", action="store_true", help="Загрузить только план продаж.")
+    parser.add_argument(
+        "--planning-currency-rates",
+        dest="planning_currency_rates",
+        action="store_true",
+        help="Загрузить только плановые курсы валют.",
+    )
     parser.add_argument(
         "--source",
         choices=("local", "imap"),
@@ -499,6 +547,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--months",
         metavar="МЕСЯЦЫ",
         help="План продаж: папки месяцев через запятую (2026-01,2026-02) или all.",
+    )
+    parser.add_argument(
+        "--reset-month",
+        action="store_true",
+        help="Плановые курсы валют: физически заменить строки целевого месяца.",
     )
     return parser
 

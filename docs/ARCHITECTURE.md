@@ -6,7 +6,7 @@ An Excel-to-PostgreSQL loader: the `el-loader` container (`compose.yaml`, `Docke
 ```
 loader (src/main.py)
   ├── load_settings            config.toml + POSTGRES_HOST
-  ├── _run_modules             quotes_nsi → quotes → pd → sales_op
+  ├── _run_modules             quotes_nsi → quotes → pd → sales_op → planning_currency_rates
   ├── _run_post_actions        grants + REFRESH MATERIALIZED VIEW (per module)
   ├── _run_common_post_actions [[common.post_actions]] by run outcome
   └── _push_run_outcome_metrics run gauges to the Pushgateway (opt-in)
@@ -21,7 +21,7 @@ loader (src/main.py)
 
 1. `load_settings()` reads `config.toml`, applies CLI overrides (`--source`, plus sales_op-only `--force`/`--months`).
 2. `configure_logging()` creates `logs/<timestamp>.log` (JSON Lines) and configures the console stream.
-3. Modules run in a fixed order: `quotes_nsi`, `quotes`, `pd`, `sales_op` (`_selected_modules`). Selection: repeated `--module <code>` unioned with the legacy `--quotes-nsi`/`--quotes`/`--pd`/`--sales-op` flags; with no selection — all four. `--force` and `--months` are sales_op-only; with `sales_op` not selected the CLI exits with code `2` before loading.
+3. Modules run in a fixed order: `quotes_nsi`, `quotes`, `pd`, `sales_op`, `planning_currency_rates` (`_selected_modules`). Selection: repeated `--module <code>` unioned with the legacy `--quotes-nsi`/`--quotes`/`--pd`/`--sales-op`/`--planning-currency-rates` flags; with no selection — all five. `--force` and `--months` are sales_op-only; `--reset-month` is planning_currency_rates-only; a module-specific flag with that module not selected exits with code `2` before loading.
 4. Module post-actions: `USAGE` on the schema, `SELECT` on tables/relations, `REFRESH MATERIALIZED VIEW`. A module with errors (`has_errors`) skips its post-actions.
 5. Common post-actions (`[[common.post_actions]]`) run against the run outcome from `_module_run_outcome`: `success`, `partial_success` or `failure`; each action is selected by its own `run_on` (`always` also counts).
 6. Run metrics are pushed to the Pushgateway when `METRICS_PUSHGATEWAY_URL` is set (see "Logs, metrics and alerts"). The loader itself sends no e-mail: error reports are delivered by the Alertmanager of the monitoring stack, which reacts to the pushed metrics — if the stack is unreachable, the failed push is logged (`ERROR`) to the run log file and no e-mail goes out.
@@ -33,10 +33,10 @@ Exit code `0` only when no module has errors/format changes and no post-action f
 `config.py`. TOML, `extra="forbid"`: an unknown key is a validation error. Relative paths (`log_dir`, `unloaded_data_dir`, `mock_data_dir`, `data_dir`, post-action `path`) resolve against the project root. The file is read as `utf-8-sig` (BOM tolerated).
 
 - `[common]`: `log_dir`, `unloaded_data_dir`, `mock_data_dir`, `timezone` (empty/`null` → system), `[common.postgres]` (`host`/`port`/`user`/`password`/`db`/`schema`), `[common.imap]` (`host`/`port`/`user`/`password`/`mailbox`/`scan_depth`), `[[common.post_actions]]` (`path`, `run_on`).
-- Module blocks `[quotes_nsi]`, `[quotes]`, `[pd]`, `[sales_op]`: `schema`, `mviews_to_refresh`, `users_to_grant`, `[<module>.sources]`. A `before`-validator collects every non-`common` top-level block into `Settings.modules: dict[str, ModuleConfig]` (a direct `modules = {...}` value stays as-is); the required codes are declared once in `config.MODULE_CODES`. Code reads per-module data via `settings.modules[code]` (`schema_name`, `materialized_views` — bare names qualified by the module schema — `users_to_grant`, `sources`).
+- Module blocks `[quotes_nsi]`, `[quotes]`, `[pd]`, `[sales_op]`, `[planning_currency_rates]`: `schema`, `mviews_to_refresh`, `users_to_grant`, `[<module>.sources]`. A `before`-validator collects every non-`common` top-level block into `Settings.modules: dict[str, ModuleConfig]` (a direct `modules = {...}` value stays as-is); the required codes are declared once in `config.MODULE_CODES`. Code reads per-module data via `settings.modules[code]` (`schema_name`, `materialized_views` — bare names qualified by the module schema — `users_to_grant`, `sources`).
 - `sources`: `data_dir` (required), `source = "local" | "imap"`, `file_pattern`, `imap_subject_pattern`. Regexes compile with `IGNORECASE`; their syntax is validated first.
 - `mviews_to_refresh` — names `name` or `schema.name`; without a schema the module's `schema` is prepended. Duplicates and more than two parts are errors.
-- External-service validation: if any module reads from IMAP, `common.imap.host/user/password` and that module's `imap_subject_pattern` are required.
+- External-service validation: if any module reads from IMAP, `common.imap.host/user/password` and that module's `imap_subject_pattern` are required. `[<module>.sources] accept_html` (default `false`) opts a module into receiving the selected message's MIME HTML body; it preserves attachment-only behavior for `quotes_nsi`/`quotes`/`pd`.
 - Environment override: `POSTGRES_HOST` (when set) replaces `common.postgres.host`. There are no other env overrides.
 - In Compose `./config.toml` is always mounted to `/app/config.toml`; `compose.yaml` sets `POSTGRES_HOST` (default `host.docker.internal`). `LOADER_CONFIG_PATH` is unused.
 
@@ -52,10 +52,16 @@ Local mode: `data_dir` must exist, files are matched with `fullmatch` against `f
 
 IMAP mode: `IMAP4_SSL`, `common.imap.*`, the last `scan_depth` messages are scanned (in reverse); the subject is checked by `imap_subject_pattern.search`, attachments by `file_pattern.fullmatch` against the decoded name. Attachments are downloaded into a temp directory; `SourceFile.history_reference` for them is `imap/<original_name>`, else the file path. `SourceAuthError` — connection/authentication problems. `sales_op` does not use IMAP: its runner rejects a non-local source and walks local `YYYY-MM` month folders instead.
 
+A fourth public resolver, `resolve_email_message`, is reusable by email-backed modules: it selects the newest subject-matching message (even without attachments), fetches it with `BODY.PEEK[]` so it is never marked Seen, and yields a frozen `EmailMessageSource` with decoded subject/sender/`Message-ID`, the sender-supplied RFC `Date` (parsed via `email.utils`), an optional MIME HTML body (only when `accept_html=true`, selected with `EmailMessage.get_body(preferencelist=("html",))`), and decoded downloadable attachments. Inline resources are not attachments; attached HTML files are never mistaken for the body. Temporary files live for the context and are removed on exit. IMAP `INTERNALDATE` is deliberately never fetched: the RFC `Date` header is the business-date fallback. See `docs/PLANNING_CURRENCY_RATES.md`.
+
 "Not found" rules:
 - a single dictionary — `WARNING` and skip (`warning_files`), not an error;
 - a pattern loader with no files — `WARNING` and skip;
 - a combined dictionary: missing parts are skipped with a warning; if no file is found at all — skip.
+
+## Planning currency rates (email → `raw.planning_currency_rates`)
+
+`src/planning_currency_rates/` (`subject.py`, `parser.py`, `schema.py`, `db.py`, `runner.py`) is the fifth module. The generic MIME/source layer stays in `source_resolver.py`; generic HTML-table extraction (lxml, no network, no external entities, rowspan/colspan expanded) lives in `src/html_tables.py`. The module owns the Russian month grammar, the `Прогнозные курсы`/`Валюта`/`Курс` table match, `Decimal` validation (no `float`), and body-first/attachment-fallback precedence. All failures flow through `ModuleOutcome.has_errors` → run outcome → Pushgateway/Alertmanager; there is no SMTP sender and no module-specific alert rule. The target table has a UUID PK, a FK to external `dict.currencies(id)` (never created or seeded by this module), `NUMERIC(18,4)` rate, full `(currency_id, month)` uniqueness and `created_at DEFAULT now()`. Normal runs skip a month that already has rows; `--reset-month` physically replaces that month in one transaction behind an advisory lock. Full details: `docs/PLANNING_CURRENCY_RATES.md`.
 
 ## Shared dictionary engine
 

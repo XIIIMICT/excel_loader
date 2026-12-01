@@ -18,7 +18,7 @@ MAX_QUALIFIED_NAME_PARTS = 2
 # The single declared module-code list: CLI `--module` choices, the module
 # registry in `main.py` and the required-`modules` validation all read it; a
 # new module is added here plus per-module glue (registry entry, TOML block).
-MODULE_CODES = ("quotes_nsi", "quotes", "pd", "sales_op")
+MODULE_CODES = ("quotes_nsi", "quotes", "pd", "sales_op", "planning_currency_rates")
 
 
 type PatternOrPath = str | Path
@@ -33,6 +33,9 @@ class SourcesConfig(BaseModel):
     source: SourceMode = "local"
     file_pattern: str | None = Field(default=None, min_length=1)
     imap_subject_pattern: str | None = Field(default=None, min_length=1)
+    # Email-backed modules may opt into exposing the selected message's HTML
+    # body. Default false keeps the attachment-only behavior of existing modules.
+    accept_html: bool = False
 
     @field_validator("data_dir", mode="after")
     @classmethod

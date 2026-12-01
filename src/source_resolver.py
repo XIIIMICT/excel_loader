@@ -3,15 +3,21 @@ import re
 import tempfile
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from datetime import (
+    datetime,  # noqa: TC003  # runtime date parsing
+    tzinfo,  # noqa: TC003  # runtime date normalization
+)
 from email import message_from_bytes
 from email.header import decode_header
+from email.message import EmailMessage  # used at runtime in isinstance checks
 from email.policy import default
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-    from email.message import EmailMessage, Message
+    from email.message import Message
 
     from config import PatternOrPath, Settings, SourcesConfig
 
@@ -334,3 +340,178 @@ def _decode_header_text(value: str) -> str:
             decoded_parts.append(content)
 
     return "".join(decoded_parts)
+
+
+@dataclass(frozen=True, slots=True)
+class EmailMessageSource:
+    """Generic decoded email source: metadata, optional HTML body and attachments."""
+
+    subject: str
+    sender: str
+    message_id: str | None
+    date_header: str | None
+    date_value: datetime | None
+    html_body: str | None
+    attachments: tuple[SourceFile, ...] = ()
+    source_reference: str = "email"
+
+
+class EmailMessageNotFoundError(SourceError):
+    """No message matched the configured subject pattern."""
+
+
+@contextmanager
+def resolve_email_message(
+    settings: Settings,
+    *,
+    source_config: SourcesConfig,
+    timezone: tzinfo,
+) -> Generator[EmailMessageSource]:
+    """
+    Resolve the newest message matching ``imap_subject_pattern``.
+
+    A subject match selects the message even when it has no attachments.
+    Body-only messages are therefore supported; callers decide what to do with
+    missing/invalid content. Temporary attachment files live for this context.
+    ``html_body`` is only exposed when ``source_config.accept_html`` is true —
+    existing attachment-only modules keep their current behavior.
+    """
+    if source_config.source != "imap":
+        msg = f"для email-источника нужен режим imap, получено {source_config.source!r}"
+        raise SourceError(msg)
+
+    host, user, password = _imap_credentials(settings)
+    try:
+        imap = imaplib.IMAP4_SSL(host, settings.imap.port)
+    except imaplib.IMAP4.error as error:
+        msg = f"не удалось подключиться к IMAP: {error}"
+        raise SourceAuthError(msg) from error
+
+    with tempfile.TemporaryDirectory(prefix="excel-loader-mail-") as temp_dir:
+        try:
+            try:
+                imap.login(user, password)
+            except imaplib.IMAP4.error as error:
+                msg = f"ошибка IMAP-аутентификации: {error}"
+                raise SourceAuthError(msg) from error
+            imap.select(settings.imap.mailbox)
+            message = _newest_matching_message(imap, source_config=source_config)
+            if message is None:
+                msg = "в подходящих письмах не найдено сообщение"
+                raise EmailMessageNotFoundError(msg)
+            yield _decode_email_message(
+                message,
+                timezone=timezone,
+                temp_dir=Path(temp_dir),
+                accept_html=source_config.accept_html,
+            )
+        finally:
+            with suppress(imaplib.IMAP4.error):
+                imap.close()
+            with suppress(imaplib.IMAP4.error):
+                imap.logout()
+
+
+def _newest_matching_message(
+    imap: imaplib.IMAP4,
+    *,
+    source_config: SourcesConfig,
+) -> EmailMessage | Message | None:
+    status, payload = imap.search(None, "ALL")
+    if status != "OK" or not payload or not payload[0]:
+        return None
+    pattern = source_config.compiled_imap_subject_pattern
+    for message_id in reversed(payload[0].split()):
+        message = _fetch_email_message(imap, message_id.decode("ascii"))
+        subject = _decode_header_text(message.get("Subject", ""))
+        if pattern.search(subject):
+            return message
+    return None
+
+
+def _decode_email_message(
+    message: EmailMessage | Message,
+    *,
+    timezone: tzinfo,
+    temp_dir: Path,
+    accept_html: bool,
+) -> EmailMessageSource:
+    subject = _decode_header_text(message.get("Subject", ""))
+    sender = _decode_header_text(message.get("From", ""))
+    raw_date = message.get("Date")
+    date_value = _parse_email_date(raw_date, timezone=timezone)
+    html_body = _html_body(message) if accept_html else None
+
+    attachments: list[SourceFile] = []
+    for index, part in enumerate(message.walk()):
+        if _is_attachment_part(part):
+            file_name = _decode_header_text(part.get_filename() or "attachment")
+            content = part.get_payload(decode=True)
+            if not isinstance(content, bytes):
+                continue
+            path = temp_dir / f"attachment_{index}_{file_name}"
+            path.write_bytes(content)
+            attachments.append(
+                SourceFile(
+                    path=path,
+                    display_name=f"IMAP: {subject} / {file_name}",
+                    original_name=file_name,
+                ),
+            )
+
+    message_id = message.get("Message-ID")
+    return EmailMessageSource(
+        subject=subject,
+        sender=sender,
+        message_id=message_id.strip() if message_id else None,
+        date_header=raw_date,
+        date_value=date_value,
+        html_body=html_body,
+        attachments=tuple(sorted(attachments, key=lambda item: item.display_name)),
+        source_reference=f"imap/{message_id}" if message_id else "imap/message",
+    )
+
+
+def _is_attachment_part(part: EmailMessage | Message) -> bool:
+    """Only downloadable parts: inline images/resources are not attachments."""
+    if part.get_content_maintype() == "multipart":
+        return False
+    if part.get_content_disposition() == "inline":
+        return False
+    return part.get_filename() is not None
+
+
+def _html_body(message: EmailMessage | Message) -> str | None:
+    """Select the HTML body with the stdlib API, never a blindly-walked part."""
+    if isinstance(message, EmailMessage):
+        body = message.get_body(preferencelist=("html",))
+        if body is None:
+            return None
+        return _decoded_part_text(body)
+    for part in message.walk():
+        if part.get_content_type() == "text/html" and part.get_content_disposition() != "attachment":
+            return _decoded_part_text(part)
+    return None
+
+
+def _decoded_part_text(part: EmailMessage | Message) -> str | None:
+    payload = part.get_payload(decode=True)
+    if not isinstance(payload, bytes):
+        return None
+    charset = part.get_content_charset() or "utf-8"
+    try:
+        return payload.decode(charset, errors="replace")
+    except LookupError:
+        return payload.decode("utf-8", errors="replace")
+
+
+def _parse_email_date(raw_value: str | None, *, timezone: tzinfo) -> datetime | None:
+    if raw_value is None:
+        return None
+    try:
+        value = parsedate_to_datetime(raw_value)
+    except TypeError, ValueError, IndexError:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone)
+    return value.astimezone(timezone)

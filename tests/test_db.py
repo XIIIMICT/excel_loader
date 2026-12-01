@@ -13,12 +13,11 @@ import pytest
 
 import config
 import db
+from config import MODULE_CODES
 from db import postgres_session
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-MODULE_CODES = ("quotes_nsi", "quotes", "pd", "sales_op")
 
 
 class _FakeEngine:

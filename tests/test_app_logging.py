@@ -14,14 +14,12 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import app_logging
-from config import Settings
+from config import MODULE_CODES, Settings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
-
-MODULE_CODES = ("quotes_nsi", "quotes", "pd", "sales_op")
 
 
 def _settings(logs_dir: Path) -> Settings:

@@ -119,7 +119,13 @@ def test_no_table_in_body_or_attachments_fails() -> None:
 
 
 def test_ambiguous_body_tables_fail() -> None:
-    body = BODY + BODY
+    # Two sibling tables inside one document (concatenating two full <html>
+    # documents parses differently across libxml2 versions).
+    body = BODY.replace(
+        "</table></body></html>",
+        "</table><table><tr><td colspan=\"2\">Прогнозные курсы</td></tr>"
+        "<tr><td>Валюта</td><td>Курс</td></tr><tr><td>USD</td><td>1.0000</td></tr></table></body></html>",
+    )
 
     with pytest.raises(CurrencyRatesSourceError, match="несколько таблиц"):
         parse_currency_report(_message(body=body), timezone=UTC)

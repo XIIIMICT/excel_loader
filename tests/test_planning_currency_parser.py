@@ -123,7 +123,7 @@ def test_ambiguous_body_tables_fail() -> None:
     # documents parses differently across libxml2 versions).
     body = BODY.replace(
         "</table></body></html>",
-        "</table><table><tr><td colspan=\"2\">Прогнозные курсы</td></tr>"
+        '</table><table><tr><td colspan="2">Прогнозные курсы</td></tr>'
         "<tr><td>Валюта</td><td>Курс</td></tr><tr><td>USD</td><td>1.0000</td></tr></table></body></html>",
     )
 

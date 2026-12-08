@@ -122,7 +122,6 @@ Target table (schema from the module config):
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | UUID | NOT NULL, generated per inserted row (not the PK) |
 | `currency_id` | UUID | NOT NULL, FK `dict.currencies(id)`, part of the composite PK |
 | `month` | DATE | NOT NULL, first day of target month, part of the composite PK |
 | `rate` | NUMERIC(18,4) | NOT NULL, `> 0` (CHECK) |
@@ -130,8 +129,8 @@ Target table (schema from the module config):
 | `updated_at` | TIMESTAMPTZ | NULL, no default |
 | `deleted_at` | TIMESTAMPTZ | NULL, no default |
 
-The primary key is composite `(currency_id, month)`; `id` is only a regular
-NOT NULL UUID column. An existing table is inspected (columns, types,
+The primary key is composite `(currency_id, month)`; there is no surrogate `id`
+column. An existing table is inspected (columns, types,
 nullability, `created_at` default, composite PK, FK and check constraints) and
 an incompatible DDL fails with an actionable infrastructure error —
 `create_all` is never assumed to migrate it.

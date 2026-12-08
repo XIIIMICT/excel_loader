@@ -45,7 +45,6 @@ def build_currency_rates_table(schema_name: str) -> Table:
     return Table(
         TABLE_NAME,
         metadata,
-        Column("id", UUID(as_uuid=True), nullable=False),
         Column("currency_id", UUID(as_uuid=True), ForeignKey(f"{DICT_SCHEMA}.{DICT_TABLE}.id"), nullable=False),
         Column("month", Date, nullable=False),
         Column("rate", Numeric(RATE_PRECISION, RATE_SCALE), nullable=False),
@@ -75,7 +74,6 @@ async def validate_currency_rates_table(connection: AsyncConnection, table: Tabl
         ).mappings()
     }
     expected = {
-        "id": ("uuid", "NO"),
         "currency_id": ("uuid", "NO"),
         "month": ("date", "NO"),
         "rate": ("numeric", "NO"),

@@ -1,6 +1,7 @@
 """Persistence for planned currency rates: dictionary lookup and month replacement."""
 
-import uuid
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
@@ -17,6 +18,8 @@ from planning_currency_rates.schema import DICT_SCHEMA, DICT_TABLE, validate_cur
 from storage import prepare_storage
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy import Table
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -106,7 +109,6 @@ async def load_currency_rates(  # noqa: PLR0913  # explicit transaction inputs, 
 
             rows: list[dict[str, object]] = [
                 {
-                    "id": uuid.uuid4(),
                     "currency_id": currency_ids[rate.code],
                     "month": report.month,
                     "rate": rate.rate,

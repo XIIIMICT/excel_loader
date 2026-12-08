@@ -91,7 +91,6 @@ def test_table_has_all_required_constraints() -> None:
     assert table.schema == "raw"
     assert table.name == "planning_currency_rates"
     assert {column.name for column in table.columns} == {
-        "id",
         "currency_id",
         "month",
         "rate",
@@ -108,7 +107,6 @@ def test_table_has_all_required_constraints() -> None:
     assert table.c.deleted_at.nullable
     target = next(iter(table.c.currency_id.foreign_keys)).target_fullname
     assert str(target) == f"{DICT_SCHEMA}.currencies.id"
-    assert not table.c.id.primary_key
     pk = cast(
         "PrimaryKeyConstraint",
         next(constraint for constraint in table.constraints if constraint.name == PRIMARY_KEY_CONSTRAINT),
@@ -143,7 +141,6 @@ def _expected_columns() -> list[dict[str, object]]:
             "column_default": "now()" if name == "created_at" else None,
         }
         for name, data_type, nullable in (
-            ("id", "uuid", "NO"),
             ("currency_id", "uuid", "NO"),
             ("month", "date", "NO"),
             ("rate", "numeric", "NO"),

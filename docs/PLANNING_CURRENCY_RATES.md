@@ -122,18 +122,19 @@ Target table (schema from the module config):
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | UUID | PK, generated per inserted row |
-| `currency_id` | UUID | NOT NULL, FK `dict.currencies(id)` |
-| `month` | DATE | NOT NULL, first day of target month |
+| `id` | UUID | NOT NULL, generated per inserted row (not the PK) |
+| `currency_id` | UUID | NOT NULL, FK `dict.currencies(id)`, part of the composite PK |
+| `month` | DATE | NOT NULL, first day of target month, part of the composite PK |
 | `rate` | NUMERIC(18,4) | NOT NULL, `> 0` (CHECK) |
 | `created_at` | TIMESTAMPTZ | NOT NULL, `DEFAULT now()` |
 | `updated_at` | TIMESTAMPTZ | NULL, no default |
 | `deleted_at` | TIMESTAMPTZ | NULL, no default |
 
-A full unique constraint `(currency_id, month)` is required. An existing table
-is inspected (columns, types, nullability, `created_at` default, PK, FK, unique
-and check constraints) and an incompatible DDL fails with an actionable
-infrastructure error — `create_all` is never assumed to migrate it.
+The primary key is composite `(currency_id, month)`; `id` is only a regular
+NOT NULL UUID column. An existing table is inspected (columns, types,
+nullability, `created_at` default, composite PK, FK and check constraints) and
+an incompatible DDL fails with an actionable infrastructure error —
+`create_all` is never assumed to migrate it.
 
 All distinct currency codes are resolved in **one** `dict.currencies` query
 matching `upper(btrim(str_code))`; the original dictionary value is never
@@ -153,7 +154,7 @@ unavailable database are typed failures (dictionary/infrastructure), not
   changes nothing.
 - `--reset-month` physically `DELETE`s only that month's rows and bulk-inserts
   the replacement in the same transaction; a failed insert rolls back the old
-  rows. `deleted_at` is not a reset mechanism while the full unique constraint
+  rows. `deleted_at` is not a reset mechanism while the composite primary key
   exists. Never `TRUNCATE`; other months are untouched.
 - Schema/table creation is idempotent (`CreateSchema ... IF NOT EXISTS`,
   `create_all` restricted to the target table).

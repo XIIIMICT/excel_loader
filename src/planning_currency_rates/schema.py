@@ -2,7 +2,17 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Column, Date, ForeignKey, MetaData, Numeric, Table, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Date,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    PrimaryKeyConstraint,
+    Table,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
 from sqlalchemy.sql import func, text
 
@@ -18,7 +28,7 @@ if TYPE_CHECKING:
 TABLE_NAME = "planning_currency_rates"
 DICT_SCHEMA = "dict"
 DICT_TABLE = "currencies"
-UNIQUE_CONSTRAINT = "uq_planning_currency_rates_currency_month"
+PRIMARY_KEY_CONSTRAINT = "pk_planning_currency_rates_currency_month"
 CHECK_CONSTRAINT = "ck_planning_currency_rates_rate_positive"
 
 
@@ -35,14 +45,14 @@ def build_currency_rates_table(schema_name: str) -> Table:
     return Table(
         TABLE_NAME,
         metadata,
-        Column("id", UUID(as_uuid=True), primary_key=True),
+        Column("id", UUID(as_uuid=True), nullable=False),
         Column("currency_id", UUID(as_uuid=True), ForeignKey(f"{DICT_SCHEMA}.{DICT_TABLE}.id"), nullable=False),
         Column("month", Date, nullable=False),
         Column("rate", Numeric(RATE_PRECISION, RATE_SCALE), nullable=False),
         Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
         Column("updated_at", TIMESTAMP(timezone=True), nullable=True),
         Column("deleted_at", TIMESTAMP(timezone=True), nullable=True),
-        UniqueConstraint("currency_id", "month", name=UNIQUE_CONSTRAINT),
+        PrimaryKeyConstraint("currency_id", "month", name=PRIMARY_KEY_CONSTRAINT),
         CheckConstraint("rate > 0", name=CHECK_CONSTRAINT),
     )
 
@@ -110,8 +120,11 @@ async def validate_currency_rates_table(connection: AsyncConnection, table: Tabl
             )
         ).mappings()
     }
-    if UNIQUE_CONSTRAINT not in constraints or "currency_id, month" not in constraints[UNIQUE_CONSTRAINT]:
-        msg = f"таблица {table.schema}.{table.name}: нет уникальности ({UNIQUE_CONSTRAINT})"
+    if (
+        PRIMARY_KEY_CONSTRAINT not in constraints
+        or constraints[PRIMARY_KEY_CONSTRAINT] != "PRIMARY KEY (currency_id, month)"
+    ):
+        msg = f"таблица {table.schema}.{table.name}: нет составного PRIMARY KEY ({PRIMARY_KEY_CONSTRAINT})"
         raise CurrencyRatesInfrastructureError(msg)
     if CHECK_CONSTRAINT not in constraints:
         msg = f"таблица {table.schema}.{table.name}: нет проверки rate > 0 ({CHECK_CONSTRAINT})"

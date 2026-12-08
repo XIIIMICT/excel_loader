@@ -16,7 +16,7 @@ The `DICTIONARIES` list, each entry is one file from `data_dir` (default `data/`
 | `quotes_nsi_locations` | `quotes_nsi/quotes_nsi_locations.xlsb` | `location_name_en` | `location_name_en` is normalized |
 | `quotes_nsi_frequencies` | `quotes_nsi/quotes_nsi_frequencies.xlsx` | `frequency_name_id` | `preserve_text_values=True` (empty string and `-` are data) |
 | `quotes_nsi_frequencies_rank` | `quotes_nsi/quotes_nsi_frequencies_rank.xlsx` | `frequency_name_ru` | `preserve_text_values=True`; `frequency_rank`, `rank` — `int` |
-| `quotes_nsi_core_products` | `quotes_nsi/quotes_nsi_core_products.xlsb` | `source_code`, `prod_version` | columns from `source_code` to `rep_currency`; `rank` — `int` |
+| `quotes_nsi_core_products` | `quotes_nsi/quotes_nsi_core_products.xlsb` | `source_code`, `prod_version` | columns from `source_code` to `rep_currency`, plus `rf_influence`/`nc_influence`/`fa_influence` (appended when they sit after `rep_currency`); `rank` — `int`; the three influence flags — `bool` NOT NULL (empty/whitespace cell → `false`, never `NULL`) |
 | `quotes_nsi_argus_fc_exception` | `quotes_nsi/quotes_nsi_argus_fc_exception.xlsb` | `source_code`, `prod_version` | columns from `source_code` to `is_change_scenario_to_fact`; `is_change_report_date_to_pubdate` and `is_change_scenario_to_fact` — `bool` |
 
 `select_columns_between` (start/end by name) and `select_columns_excluding_checks` (drop columns whose name starts with `check`) are `excel_parser.py` helpers.

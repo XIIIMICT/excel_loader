@@ -738,10 +738,12 @@ def _convert_normalized_value(
 def _convert_boolean_value(value: object, *, nullable: bool) -> bool | None:
     if isinstance(value, bool):
         return value
-    if isinstance(value, Number):
-        return value != 0
+    # pandas represents an empty Excel cell as NaN, and NaN is a Number:
+    # checking Number first would turn a blank into True (or an integer NaN).
     if value is None or pd.isna(value) or (isinstance(value, str) and not value.strip()):
         return None if nullable else False
+    if isinstance(value, Number):
+        return value != 0
 
     normalized = str(value).strip().lower()
     if normalized in {"y", "yes", "да"}:

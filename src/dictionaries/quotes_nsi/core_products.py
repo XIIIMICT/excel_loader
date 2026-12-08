@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from dictionary_models import DictionaryPayload
 
 PRIMARY_KEY_COLUMNS = ("source_code", "prod_version")
+BOOLEAN_COLUMNS = ("rf_influence", "nc_influence", "fa_influence")
 TABLE_NAME = "quotes_nsi_core_products"
 
 
@@ -19,11 +20,22 @@ def build_payload(settings: Settings, source_path: Path) -> DictionaryPayload:
         start_column="source_code",
         end_column="rep_currency",
     )
+    selected_columns = tuple(str(column) for column in selected_frame.columns)
+    # The influence flags may be appended after rep_currency in the workbook;
+    # select_columns_between only covers the historical source_code..rep_currency range.
+    extra_columns = [
+        column_name
+        for column_name in BOOLEAN_COLUMNS
+        if column_name not in selected_columns and column_name in {str(column) for column in frame.columns}
+    ]
+    if extra_columns:
+        selected_frame = frame.loc[:, [*selected_columns, *extra_columns]].copy()
     return build_dictionary_payload(
         table_reference=settings.modules["quotes_nsi"].table_reference(TABLE_NAME),
         selected_frame=selected_frame,
         primary_key_columns=PRIMARY_KEY_COLUMNS,
-        column_kinds={"rank": "int"},
+        column_kinds={"rank": "int", **dict.fromkeys(BOOLEAN_COLUMNS, "bool")},
+        not_null_columns=BOOLEAN_COLUMNS,
         metadata=metadata,
         source_name=str(source_path),
     )

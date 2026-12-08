@@ -1,7 +1,7 @@
 """Unit tests for dictionary lookup errors and target-schema construction."""
 
 import uuid
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy.exc import DBAPIError
@@ -11,9 +11,13 @@ from planning_currency_rates.models import CurrencyRatesDictionaryError, Currenc
 from planning_currency_rates.schema import (
     CHECK_CONSTRAINT,
     DICT_SCHEMA,
-    UNIQUE_CONSTRAINT,
+    PRIMARY_KEY_CONSTRAINT,
     build_currency_rates_table,
+    validate_currency_rates_table,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy import PrimaryKeyConstraint
 
 
 class _Result:
@@ -95,12 +99,98 @@ def test_table_has_all_required_constraints() -> None:
         "updated_at",
         "deleted_at",
     }
-    assert {column.name for column in table.primary_key.columns} == {"id"}
+    assert {column.name for column in table.primary_key.columns} == {"currency_id", "month"}
     constraint_names = {constraint.name for constraint in table.constraints}
-    assert {UNIQUE_CONSTRAINT, CHECK_CONSTRAINT} <= constraint_names
+    assert {PRIMARY_KEY_CONSTRAINT, CHECK_CONSTRAINT} <= constraint_names
     assert str(table.c.rate.type) == "NUMERIC(18, 4)"
     assert table.c.created_at.server_default is not None
     assert table.c.updated_at.nullable
     assert table.c.deleted_at.nullable
     target = next(iter(table.c.currency_id.foreign_keys)).target_fullname
     assert str(target) == f"{DICT_SCHEMA}.currencies.id"
+    assert not table.c.id.primary_key
+    pk = cast(
+        "PrimaryKeyConstraint",
+        next(constraint for constraint in table.constraints if constraint.name == PRIMARY_KEY_CONSTRAINT),
+    )
+    assert {column.name for column in pk.columns} == {"currency_id", "month"}
+
+
+class _SchemaConnection:
+    def __init__(
+        self,
+        constraints: list[dict[str, object]],
+        *,
+        columns: list[dict[str, object]] | None = None,
+    ) -> None:
+        self.constraints = constraints
+        self.columns = columns if columns is not None else _expected_columns()
+
+    async def execute(self, statement: object, _parameters: dict[str, object] | None = None) -> _Result:
+        if "information_schema.columns" in str(statement):
+            return _Result(self.columns)
+        return _Result(self.constraints)
+
+
+def _expected_columns() -> list[dict[str, object]]:
+    return [
+        {
+            "column_name": name,
+            "data_type": data_type,
+            "is_nullable": nullable,
+            "numeric_precision": 18 if name == "rate" else None,
+            "numeric_scale": 4 if name == "rate" else None,
+            "column_default": "now()" if name == "created_at" else None,
+        }
+        for name, data_type, nullable in (
+            ("id", "uuid", "NO"),
+            ("currency_id", "uuid", "NO"),
+            ("month", "date", "NO"),
+            ("rate", "numeric", "NO"),
+            ("created_at", "timestamp with time zone", "NO"),
+            ("updated_at", "timestamp with time zone", "YES"),
+            ("deleted_at", "timestamp with time zone", "YES"),
+        )
+    ]
+
+
+def _other_constraints() -> list[dict[str, object]]:
+    return [
+        {"conname": CHECK_CONSTRAINT, "definition": "CHECK ((rate > 0))"},
+        {
+            "conname": "fk_planning_currency_rates_currency_id",
+            "definition": "FOREIGN KEY (currency_id) REFERENCES dict.currencies(id)",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_validation_accepts_composite_primary_key() -> None:
+    connection = _SchemaConnection(
+        [
+            {"conname": PRIMARY_KEY_CONSTRAINT, "definition": "PRIMARY KEY (currency_id, month)"},
+            *_other_constraints(),
+        ],
+    )
+
+    await validate_currency_rates_table(
+        cast("Any", connection),
+        build_currency_rates_table("raw"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_validation_rejects_id_primary_key_with_separate_unique() -> None:
+    connection = _SchemaConnection(
+        [
+            {"conname": "planning_currency_rates_pkey", "definition": "PRIMARY KEY (id)"},
+            {"conname": "uq_planning_currency_rates_currency_month", "definition": "UNIQUE (currency_id, month)"},
+            *_other_constraints(),
+        ],
+    )
+
+    with pytest.raises(CurrencyRatesInfrastructureError, match="PRIMARY KEY"):
+        await validate_currency_rates_table(
+            cast("Any", connection),
+            build_currency_rates_table("raw"),
+        )

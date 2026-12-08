@@ -202,7 +202,7 @@ async def test_full_flow_normal_skip_reset_and_rollback(settings: Settings) -> N
         assert await _count(engine, month) == 1
 
         # An unknown code resolves to no id, so the report fails before any
-        # mutation; the unique constraint is the final safety net.
+        # mutation; the composite primary key is the final safety net.
         other_month = date(2027, 1, 1)
         async with engine.connect() as connection:
             other_ids = await resolve_currency_ids(connection, ("UNKNOWN",))

@@ -112,8 +112,6 @@ async def load_currency_rates(  # noqa: PLR0913  # explicit transaction inputs, 
                     "currency_id": currency_ids[rate.code],
                     "month": report.month,
                     "rate": rate.rate,
-                    "updated_at": None,
-                    "deleted_at": None,
                 }
                 for rate in report.rows
             ]

@@ -126,12 +126,12 @@ Target table (schema from the module config):
 | `month` | DATE | NOT NULL, first day of target month, part of the composite PK |
 | `rate` | NUMERIC(18,4) | NOT NULL, `> 0` (CHECK) |
 | `created_at` | TIMESTAMPTZ | NOT NULL, `DEFAULT now()` |
-| `updated_at` | TIMESTAMPTZ | NULL, no default |
-| `deleted_at` | TIMESTAMPTZ | NULL, no default |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, `DEFAULT now()` |
+| `deleted_at` | TIMESTAMPTZ | NULL, default `NULL` |
 
 The primary key is composite `(currency_id, month)`; there is no surrogate `id`
 column. An existing table is inspected (columns, types,
-nullability, `created_at` default, composite PK, FK and check constraints) and
+nullability, the `created_at`/`updated_at` defaults, composite PK, FK and check constraints) and
 an incompatible DDL fails with an actionable infrastructure error —
 `create_all` is never assumed to migrate it.
 

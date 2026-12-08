@@ -137,6 +137,18 @@ async def _count(engine: AsyncEngine, month: date) -> int:
         return int(cast("int", result.scalar_one()))
 
 
+async def _timestamps(engine: AsyncEngine, month: date) -> tuple[object, object]:
+    async with engine.connect() as connection:
+        result = await connection.execute(
+            text(
+                f"SELECT updated_at, deleted_at FROM {quote_identifier(SCHEMA)}.planning_currency_rates "  # noqa: S608
+                "WHERE month = :month LIMIT 1"
+            ),
+            {"month": month},
+        )
+        return cast("tuple[object, object]", result.one())
+
+
 async def test_full_flow_normal_skip_reset_and_rollback(settings: Settings) -> None:
     engine = create_postgres_engine(settings)
     table = build_currency_rates_table(SCHEMA)
@@ -163,6 +175,9 @@ async def test_full_flow_normal_skip_reset_and_rollback(settings: Settings) -> N
         assert first.inserted == 2
         assert not first.skipped
         assert await _count(engine, month) == 2
+        updated_at, deleted_at = await _timestamps(engine, month)
+        assert updated_at is not None  # set by the database DEFAULT now()
+        assert deleted_at is None
 
         # Normal mode skips a month that already has rows (even soft-deleted).
         async with engine.begin() as connection:

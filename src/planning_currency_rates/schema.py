@@ -49,7 +49,7 @@ def build_currency_rates_table(schema_name: str) -> Table:
         Column("month", Date, nullable=False),
         Column("rate", Numeric(RATE_PRECISION, RATE_SCALE), nullable=False),
         Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
-        Column("updated_at", TIMESTAMP(timezone=True), nullable=True),
+        Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
         Column("deleted_at", TIMESTAMP(timezone=True), nullable=True),
         PrimaryKeyConstraint("currency_id", "month", name=PRIMARY_KEY_CONSTRAINT),
         CheckConstraint("rate > 0", name=CHECK_CONSTRAINT),
@@ -78,7 +78,7 @@ async def validate_currency_rates_table(connection: AsyncConnection, table: Tabl
         "month": ("date", "NO"),
         "rate": ("numeric", "NO"),
         "created_at": ("timestamp with time zone", "NO"),
-        "updated_at": ("timestamp with time zone", "YES"),
+        "updated_at": ("timestamp with time zone", "NO"),
         "deleted_at": ("timestamp with time zone", "YES"),
     }
     missing = sorted(set(expected) - set(columns))
@@ -97,9 +97,10 @@ async def validate_currency_rates_table(connection: AsyncConnection, table: Tabl
     if rate["numeric_precision"] != RATE_PRECISION or rate["numeric_scale"] != RATE_SCALE:
         msg = f"таблица {table.schema}.{table.name}: столбец rate должен быть NUMERIC(18,4)"
         raise CurrencyRatesInfrastructureError(msg)
-    if not columns["created_at"]["column_default"]:
-        msg = f"таблица {table.schema}.{table.name}: у created_at нет DEFAULT now()"
-        raise CurrencyRatesInfrastructureError(msg)
+    for name in ("created_at", "updated_at"):
+        if not columns[name]["column_default"]:
+            msg = f"таблица {table.schema}.{table.name}: у {name} нет DEFAULT now()"
+            raise CurrencyRatesInfrastructureError(msg)
 
     constraints = {
         str(row["conname"]): str(row["definition"])

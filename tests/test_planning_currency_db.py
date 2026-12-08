@@ -103,7 +103,8 @@ def test_table_has_all_required_constraints() -> None:
     assert {PRIMARY_KEY_CONSTRAINT, CHECK_CONSTRAINT} <= constraint_names
     assert str(table.c.rate.type) == "NUMERIC(18, 4)"
     assert table.c.created_at.server_default is not None
-    assert table.c.updated_at.nullable
+    assert not table.c.updated_at.nullable
+    assert table.c.updated_at.server_default is not None
     assert table.c.deleted_at.nullable
     target = next(iter(table.c.currency_id.foreign_keys)).target_fullname
     assert str(target) == f"{DICT_SCHEMA}.currencies.id"
@@ -138,14 +139,14 @@ def _expected_columns() -> list[dict[str, object]]:
             "is_nullable": nullable,
             "numeric_precision": 18 if name == "rate" else None,
             "numeric_scale": 4 if name == "rate" else None,
-            "column_default": "now()" if name == "created_at" else None,
+            "column_default": "now()" if name in ("created_at", "updated_at") else None,
         }
         for name, data_type, nullable in (
             ("currency_id", "uuid", "NO"),
             ("month", "date", "NO"),
             ("rate", "numeric", "NO"),
             ("created_at", "timestamp with time zone", "NO"),
-            ("updated_at", "timestamp with time zone", "YES"),
+            ("updated_at", "timestamp with time zone", "NO"),
             ("deleted_at", "timestamp with time zone", "YES"),
         )
     ]
@@ -174,6 +175,26 @@ async def test_validation_accepts_composite_primary_key() -> None:
         cast("Any", connection),
         build_currency_rates_table("raw"),
     )
+
+
+@pytest.mark.asyncio
+async def test_validation_requires_updated_at_default() -> None:
+    columns = _expected_columns()
+    updated_at = next(column for column in columns if column["column_name"] == "updated_at")
+    updated_at["column_default"] = None
+    connection = _SchemaConnection(
+        [
+            {"conname": PRIMARY_KEY_CONSTRAINT, "definition": "PRIMARY KEY (currency_id, month)"},
+            *_other_constraints(),
+        ],
+        columns=columns,
+    )
+
+    with pytest.raises(CurrencyRatesInfrastructureError, match="updated_at"):
+        await validate_currency_rates_table(
+            cast("Any", connection),
+            build_currency_rates_table("raw"),
+        )
 
 
 @pytest.mark.asyncio
